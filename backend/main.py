@@ -29,6 +29,7 @@ from config import (
 )
 from effects.engine import LEDEngine
 from fan.controller import FanController
+from hw_verbindung import HardwareVerbindung
 from oled.api import router as oled_router
 from oled.engine import OledEngine
 from oled.store import OledStore
@@ -85,12 +86,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     oled.start()
     leds = LEDEngine()
     leds.start()
+    verbindung = HardwareVerbindung()
+    verbindung.anmelden(oled)
+    verbindung.anmelden(leds)
+    verbindung.start()
 
     push_task = asyncio.create_task(_ws_push_loop())
     logger.info("=== Alle Systeme aktiv ===")
     yield
 
     push_task.cancel()
+    verbindung.stop()
     fan.stop()
     oled.stop()
     leds.stop()

@@ -65,10 +65,25 @@ class OledEngine:
         self._thread: Optional[threading.Thread] = None
         self._rotation_reset = False
 
-        self.hardware = hw_client.oled_available()
-        hw_client.oled_brightness(self.settings.brightness)
+        # Hardware folgt der Verbindung zum Proxy (hw_verbindung): verbunden() / getrennt()
+        self.hardware = False
         self._ensure_current()
-        logger.info(f"OLED-Hardware: {self.hardware}, {len(self.settings.screens)} Bildschirme")
+        logger.info(f"OLED: {len(self.settings.screens)} Bildschirme")
+
+    # Verbindung zum Hardware-Proxy
+
+    def verbunden(self, gesundheit: dict) -> None:
+        """Neue Verbindung: Helligkeit übertragen; die Schleife sendet das nächste Bild."""
+        with self._lock:
+            self.hardware = bool(gesundheit.get("oled", False))
+            helligkeit = self.settings.brightness
+        if self.hardware:
+            hw_client.oled_brightness(helligkeit)
+        logger.info(f"OLED-Hardware: {self.hardware}")
+
+    def getrennt(self) -> None:
+        with self._lock:
+            self.hardware = False
 
     # Hilfen
 

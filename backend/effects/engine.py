@@ -49,7 +49,8 @@ class LEDEngine:
     }
 
     def __init__(self):
-        self.available = hw_client.leds_available()
+        # Verfügbarkeit folgt der Verbindung zum Proxy (hw_verbindung): verbunden() / getrennt()
+        self.available = False
         self.effect: str = LED_DEFAULT_EFFECT
         self.color: dict = dict(LED_DEFAULT_COLOR)
         self.color2: dict = {"r": 255, "g": 0, "b": 0}
@@ -68,10 +69,21 @@ class LEDEngine:
         self._thread: Optional[threading.Thread] = None
 
         self._load_settings()
-
-        # Initial-Config an Proxy senden
-        self._push_full_config()
         logger.info(f"LED Config Manager: {self.effect}, br={self.brightness}")
+
+    # ═══════════════════════════════════════════════════════
+    #  VERBINDUNG ZUM HW-PROXY
+    # ═══════════════════════════════════════════════════════
+
+    def verbunden(self, gesundheit: dict):
+        """Neue Verbindung: der Proxy kennt die Einstellungen nicht, alles neu senden."""
+        self.available = bool(gesundheit.get("leds", False))
+        if self.available:
+            self._push_full_config()
+        logger.info(f"LEDs: {self.available}, Einstellungen übertragen")
+
+    def getrennt(self):
+        self.available = False
 
     # ═══════════════════════════════════════════════════════
     #  CONFIG → HW-PROXY

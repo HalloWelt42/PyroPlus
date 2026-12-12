@@ -58,8 +58,8 @@ def available() -> bool:
 
 # Allgemein
 
-def health() -> dict:
-    daten = _call("GET", "/health")
+def health(quiet: bool = False) -> dict:
+    daten = _call("GET", "/health", quiet=quiet)
     if daten is None:
         return {"status": "offline", "fan": False, "oled": False, "leds": False}
     return daten

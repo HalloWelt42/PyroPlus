@@ -15,6 +15,7 @@ Architektur:
 import base64
 import io
 import os
+import uuid
 import logging
 from contextlib import asynccontextmanager
 from typing import Optional
@@ -48,6 +49,9 @@ def _lese_version() -> str:
 
 
 VERSION = _lese_version()
+# Kennung dieses Prozesses: ändert sie sich, hat der Proxy neu gestartet und kennt
+# die Einstellungen des Backends nicht mehr (Backend: hw_verbindung.py)
+INSTANZ = str(uuid.uuid4())
 
 # ─── Hardware State ─────────────────────────────────────────
 _fan_gpio = None
@@ -260,6 +264,7 @@ def health():
     return {
         "status": "ok",
         "version": VERSION,
+        "instanz": INSTANZ,
         "fan": _fan_available,
         "fan_pwm": _fan_pwm_supported,
         "oled": _oled_available,
