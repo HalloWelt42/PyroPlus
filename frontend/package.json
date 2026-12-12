@@ -1,6 +1,6 @@
 {
   "name": "pyroplus-frontend",
-  "version": "5.2.21",
+  "version": "5.2.22",
   "private": true,
   "type": "module",
   "scripts": {

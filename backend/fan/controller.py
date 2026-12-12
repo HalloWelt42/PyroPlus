@@ -38,8 +38,13 @@ class FanController:
         self.current_temp: float = 0.0
         self.current_rpm: int = 0
         self.sim_temp: float | None = None
+        # Verfügbarkeit folgt dem Hardware-Proxy in jeder Runde der Regelschleife:
+        # startet das Backend vor dem Proxy, holt es die Steuerung nach, sobald er antwortet.
         self.available: bool = hw_client.fan_available()
-        # Gehäuselüfter (GPIO An/Aus mit Schwellwerten)
+        # Gehäuselüfter (GPIO An/Aus mit Schwellwerten): case_wanted ist die Entscheidung
+        # der Regelung, case_on der am Proxy gelesene Zustand des Pins. Weichen beide ab,
+        # schreibt die Schleife den Pin erneut, bis er stimmt.
+        self.case_wanted: bool = False
         self.case_on: bool = False
         self.case_profile: str = "balanced"
         self.threshold_on: float = 55.0
@@ -48,14 +53,11 @@ class FanController:
         self._thread: Optional[threading.Thread] = None
         self._lock = threading.Lock()
         self._load_settings()
-        # Echten GPIO-Status abfragen und synchronisieren
-        try:
-            gpio_state = hw_client.case_fan_get()
-            self.case_on = gpio_state.get("on", False)
-            if self.case_on:
-                logger.info(f"Gehäuselüfter war AN — synchronisiert (Schwelle Aus: {self.threshold_off}°C)")
-        except Exception:
-            pass
+        # Echten GPIO-Status abfragen und als Ausgangsentscheidung übernehmen
+        self.case_on = bool(hw_client.case_fan_get().get("on", False))
+        self.case_wanted = self.case_on
+        if self.case_on:
+            logger.info(f"Gehäuselüfter war AN, übernommen (Schwelle Aus: {self.threshold_off}°C)")
         logger.info(f"Lüfter verfügbar: {self.available}")
 
     # ═══════════════════════════════════════════════════════
@@ -179,28 +181,42 @@ class FanController:
             self.current_duty = round(target, 1)
             hw_client.fan_set_pwm(self.current_duty)
 
-            # RPM lesen
-            try:
-                status = hw_client.fan_get_status()
-                self.current_rpm = status.get("rpm", 0)
-            except Exception:
-                self.current_rpm = 0
+            # Zustand am Proxy lesen: Verfügbarkeit und Drehzahl
+            status = hw_client.fan_get_status()
+            self._update_available(bool(status.get("available", False)))
+            self.current_rpm = status.get("rpm", 0)
 
-            # ─── Gehäuselüfter (GPIO An/Aus mit Schwellwert) ───
-            if self.current_temp >= SAFETY_TEMP:
-                if not self.case_on:
-                    hw_client.case_fan_set(True)
-                    self.case_on = True
-            elif self.current_temp >= self.threshold_on and not self.case_on:
-                hw_client.case_fan_set(True)
-                self.case_on = True
-                logger.info(f"Gehäuselüfter EIN bei {self.current_temp:.1f}°C")
-            elif self.current_temp <= self.threshold_off and self.case_on:
-                hw_client.case_fan_set(False)
-                self.case_on = False
-                logger.info(f"Gehäuselüfter AUS bei {self.current_temp:.1f}°C")
+            self._regulate_case_fan()
 
             time.sleep(POLL_INTERVAL)
+
+    def _update_available(self, available: bool):
+        if available != self.available:
+            logger.info(f"Lüftersteuerung {'erreichbar' if available else 'nicht erreichbar'}")
+        self.available = available
+
+    def _regulate_case_fan(self):
+        """Gehäuselüfter mit Schwellwerten regeln und den Pin am Proxy angleichen."""
+        if self.current_temp >= SAFETY_TEMP or self.current_temp >= self.threshold_on:
+            wanted = True
+        elif self.current_temp <= self.threshold_off:
+            wanted = False
+        else:
+            wanted = self.case_wanted  # zwischen den Schwellen: Entscheidung halten
+        if wanted != self.case_wanted:
+            logger.info(f"Gehäuselüfter {'EIN' if wanted else 'AUS'} bei {self.current_temp:.1f}°C")
+        self.case_wanted = wanted
+
+        case = hw_client.case_fan_get()
+        if not case.get("available", False):
+            return
+        self.case_on = bool(case.get("on", False))
+        if self.case_on != wanted:
+            result = hw_client.case_fan_set(wanted)
+            if result.get("ok"):
+                self.case_on = wanted
+            else:
+                logger.warning(f"Gehäuselüfter schalten fehlgeschlagen: {result.get('error', 'Proxy antwortet nicht')}")
 
     # ═══════════════════════════════════════════════════════
     #  STATE
